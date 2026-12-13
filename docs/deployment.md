@@ -2,7 +2,7 @@
 
 대상은 Java 21 / Spring Boot 3.4의 **루트 프로젝트**다. 루트 `src/`가 활성 앱이며 `ordersystem2/`는 이전 복사본으로 이미지에 포함하지 않는다. 아래 최초 설치 절차는 새 환경을 위한 설명이다. 이미 운영 중인 DB에 스키마 초기화를 다시 실행하지 않는다.
 
-## 현재 운영 구성 — 2026-10-25
+## 운영 구성과 배포 점검 — 2026-12-13
 
 | 항목 | 실제 구성 |
 | --- | --- |
@@ -12,17 +12,19 @@
 | AWS 경로·Compose 프로젝트 | `/opt/convenience-store` · `convenience-store` |
 | 저장 경계 | 전용 MySQL DB·사용자·Docker network·`convenience-store_database` volume |
 | 비밀 주입 | 서버 root0600 `.env`와 Compose 환경값, GitHub·이미지에는 운영 비밀 없음 |
-| 자동배포 | `five-sites-deploy@convenience-store.timer`, 약2분 간격·최대30초 무작위 지연 |
+| 자동배포 | `main`의 CI 성공 이벤트 → `Convenience store verified event deploy` (기존 폴링 타이머 중지) |
 
 방문자는 Tailscale 없이 공개 HTTPS로 접속한다. Tailscale은 서버 관리 접속에 사용할 수 있으며 사이트 접속·배포 전송의 필수 경로가 아니다. 같은 AWS 서버의 다른 프로젝트와 실행·저장 경계는 분리하지만 서버 장애·용량은 공유한다.
 
 최초 배포 커밋 `ae0df215faa65a9161090b506d1f07abb1946713`의 CI와 공개 HTTPS 합성 검증을 통과했다. 고객2·점주2의 가입/로그인/쿠키/주문 소유 경계, 타 점주 변경404, CSRF403, 중복 상품400을 확인하고 합성 행을 모두 정리했다. **실제 운영 점주·본부 계정과 상품은 아직 등록하지 않았다.** 공개 고객 가입이 운영 권한을 부여하지 않으며 운영 계정·상품은 아래 명시적 초기화 절차로 별도 등록한다.
 
+[자동 배포 40838416289](https://github.com/P-GISE/convenience-store-system/actions/runs/40838416289) 이후 확인한 운영 영수증은 `e6874df`와 CI 실행 `40837765549`를 가리킨다. 다음 배포 때는 이 값을 새 실행 정보와 대조하고, 앱의 `/actuator/health`와 기존 MySQL 컨테이너의 상태를 각각 확인한다.
+
 ## GitHub 변경이 반영되는 과정
 
 1. PR을 검토하고 `main`에 반영한다. 임의 브랜치 업데이트는 운영 배포가 아니다.
 2. GitHub Actions가 테스트·격리 MySQL 회귀 검증·이미지 빌드에 성공하면 해당 SHA의 불변 이미지 아티팩트를 게시한다.
-3. AWS 타이머가 저장소·브랜치·정확 SHA·성공 CI·아티팩트 digest·이미지 checksum·OCI revision을 확인한다. 다른 배포와 겹치거나 메모리/디스크가 부족하면 적용하지 않는다.
+3. 이벤트 배포기가 저장소·브랜치·SHA·성공 CI·아티팩트 digest·이미지 checksum·OCI revision을 확인한다. 공용 배포 잠금을 획득하고 디스크 여유 5 GiB와 가용 메모리 768 MiB 이상을 확인한다.
 4. **서버를 재부팅하지 않고 앱 컨테이너만 교체**한다. DB·volume·다른 프로젝트 컨테이너는 유지한다. 짧은 앱 재시작 동안 요청에 영향이 있을 수 있다.
 5. health와 다른 컨테이너 보존을 확인하고 현재/이전 SHA·이미지를 `/var/lib/five-sites-deploy/convenience-store/deployed.json`에 기록한다. 실패하면 이전 앱 이미지·환경값 복구를 시도하며 미완료 표식이 있으면 자동 반복을 중단한다.
 
